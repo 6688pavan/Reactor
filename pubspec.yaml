@@ -1,0 +1,31 @@
+name: aciyls_responder_app
+version: 1.0.0+1
+description: Mobile responder app ported from React/Figma to Flutter.
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.2
+  badges: ^3.1.1
+  # For pretty icons (used lucide, you can substitute with material)
+  # lucide_icons: ^0.3.0
+  # If not using lucide_icons, Material/Cupertino icons are built-in.
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_launcher_icons: ^0.13.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/logo.png
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: assets/logo.png
