@@ -105,11 +105,7 @@ class _LoginViewState extends State<LoginView> {
                               ? null
                               : () => widget.onLogin(role, username.trim()),
                         ),
-                        const SizedBox(height: 17),
-                        TextButton(
-                          onPressed: () => widget.onLogin(UserRole.citizen, 'Guest'),
-                          child: const Text('Continue as Guest (Map View Only)'),
-                        ),
+
                       ],
                     ),
                   ),

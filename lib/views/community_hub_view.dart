@@ -3,6 +3,8 @@ import '../widgets/channel_selector.dart';
 import '../widgets/chat_bubble.dart';
 import '../widgets/leaderboard_card.dart';
 import '../widgets/achievement_badge.dart';
+import '../services/mesh_service.dart';
+import '../services/language_service.dart';
 
 class CommunityHubView extends StatefulWidget {
   const CommunityHubView({Key? key}) : super(key: key);
@@ -12,36 +14,19 @@ class CommunityHubView extends StatefulWidget {
 
 class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final MeshService _meshService = MeshService();
   String selectedChannel = 'main';
   String message = '';
+  
+  // Keep the channels for UI structure, but currently we only broadcast to everyone
+  List<Map<String, dynamic>> get channels => [
+    {'id':'main',    'label': LanguageService().tr('channel_main'),    'unread':0},
+    {'id':'food',    'label': LanguageService().tr('channel_food'),    'unread':0},
+    {'id':'shelter', 'label': LanguageService().tr('channel_shelter'), 'unread':0},
+    {'id':'water',   'label': LanguageService().tr('channel_water'),   'unread':0},
+    {'id':'medical', 'label': LanguageService().tr('channel_medical'), 'unread':0},
+  ];
 
-  final channels = [
-    {'id':'main','label':'Main','unread':5},
-    {'id':'food','label':'Food','unread':2},
-    {'id':'shelter','label':'Shelter','unread':0},
-    {'id':'water','label':'Water','unread':1},
-    {'id':'medical','label':'Medical','unread':3},
-    {'id':'clothes','label':'Clothes','unread':0},
-  ];
-  final messages = [
-    {
-      'id': 1, 'type': 'ai', 'sender': 'Reactor AI',
-      'content': 'New SOS alert: Medical assistance needed at District 5, Sector B. Victim: Sarah Johnson. High priority.',
-      'time': '2 min ago', 'isPinned': true,
-    },
-    {
-      'id': 2, 'type': 'responder', 'sender': 'Alex Martinez', 'avatar':'AM',
-      'content': 'I can take the Sarah Johnson case. I\'m nearby.', 'time': '1 min ago',
-    },
-    {
-      'id': 3, 'type': 'ai', 'sender': 'Reactor AI',
-      'content': 'Assignment confirmed. Alex Martinez assigned to Sarah Johnson\'s case.', 'time': '1 min ago',
-    },
-    {
-      'id': 4, 'type': 'responder', 'sender': 'Jordan Lee', 'avatar':'JL',
-      'content': 'Just finished delivering food supplies to the Williams family. They\'re safe now.', 'time': '5 min ago',
-    },
-  ];
   final leaderboard = [
     { 'rank': 1, 'name': 'Alex Martinez', 'points': 1250, 'missions': 42, 'avatar': 'AM' },
     { 'rank': 2, 'name': 'Jordan Lee', 'points': 1180, 'missions': 38, 'avatar': 'JL' },
@@ -49,21 +34,69 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
     { 'rank': 4, 'name': 'Sam Cooper', 'points': 890, 'missions': 28, 'avatar': 'SC' },
     { 'rank': 5, 'name': 'Taylor Kim', 'points': 820, 'missions': 25, 'avatar': 'TK' },
   ];
-  final badges = [
-    {'icon': '🚀', 'name': 'Quick Start', 'color': Colors.blue.shade100},
-    {'icon': '🤝', 'name': 'Team Player', 'color': Colors.green.shade100},
-    {'icon': '⭐', 'name': 'Dedicated', 'color': Colors.purple.shade100},
-    {'icon': '🏆', 'name': 'Hero', 'color': Colors.yellow.shade100},
+  List<Map<String, dynamic>> get badges => [
+    {'icon': '🚀', 'name': LanguageService().tr('reactor_badge_quick_start'), 'color': Colors.blue.shade100},
+    {'icon': '🤝', 'name': LanguageService().tr('reactor_badge_team_player'), 'color': Colors.green.shade100},
+    {'icon': '⭐', 'name': LanguageService().tr('reactor_badge_dedicated'),   'color': Colors.purple.shade100},
+    {'icon': '🏆', 'name': LanguageService().tr('reactor_badge_hero'),        'color': Colors.yellow.shade100},
   ];
+
+  late TextEditingController _textController;
+
+  void _onLocaleChange() => setState(() {});
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _textController = TextEditingController();
+    _meshService.addListener(_onMeshUpdate);
+    LanguageService().currentLocale.addListener(_onLocaleChange);
+    
+    // Auto-start mesh networking
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+       _meshService.init("Responder-${DateTime.now().second}");
+    });
+  }
+
+  void _onMeshUpdate() {
+   if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _textController.dispose();
+    _meshService.removeListener(_onMeshUpdate);
+    LanguageService().currentLocale.removeListener(_onLocaleChange);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Combine local dummy messages (if any) with mesh messages?
+    // For now, let's just use mesh messages + some initial system msg
+    List<dynamic> displayMessages = [
+      ..._meshService.messages.map((m) {
+        final sender = m['sender'] ?? '';
+        final isMe   = sender == 'You';
+        final isSOS  = m['isSOS'] == '1';
+        final raw    = m['time'] ?? '';
+        final timeStr = (raw.contains('T') && raw.length >= 16)
+            ? raw.substring(11, 16)
+            : (raw.length > 5 ? raw.substring(0, 5) : raw);
+        return {
+          'id':      m['id'] ?? m.hashCode.toString(),
+          'type':    isMe ? 'me' : 'responder',
+          'sender':  sender,
+          'content': m['content'] ?? '',
+          'time':    timeStr,
+          'avatar':  isMe ? 'YO' : (sender.isNotEmpty ? sender[0].toUpperCase() : '?'),
+          'isSOS':   isSOS,
+        };
+      }).toList().reversed,
+    ];
+
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -80,18 +113,44 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
                 width: double.infinity,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Text('Community Hub', style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:20)),
-                    SizedBox(height:3),
-                    Text('248 reactors online', style:TextStyle(color:Colors.white70,fontSize:13)),
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(LanguageService().tr('community_hub'), style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:20)),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.hub, // Mesh icon
+                                color: Colors.white, size: 16
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                // Show peer count or "Initializing..."
+                                'Mesh: ${_meshService.connectedDevicesCount} Peers',
+                                style: const TextStyle(color: Colors.white, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height:3),
+                    Text(LanguageService().tr('auto_connected_mesh'), style:const TextStyle(color:Colors.white70,fontSize:13)),
                   ],
                 ),
               ),
               // Tab Bar
               TabBar(
-                tabs: const [
-                  Tab(text: 'Chat'),
-                  Tab(text: 'Leaderboard'),
+                tabs: [
+                  Tab(text: LanguageService().tr('chat')),
+                  Tab(text: LanguageService().tr('leaderboard')),
                 ],
                 controller: _tabController,
                 indicatorColor: Colors.purple,
@@ -117,11 +176,20 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
                         const Divider(),
                         // Messages
                         Expanded(
-                          child: ListView.builder(
+                          child: displayMessages.isEmpty 
+                          ? const Center(child: Text("No messages yet. Connect to peers!", style: TextStyle(color: Colors.grey)))
+                          : ListView.builder(
+                            reverse: true, // Show newest at bottom if we reversed the list
                             padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
-                            itemCount: messages.length,
+                            itemCount: displayMessages.length,
                             itemBuilder: (ctx, i) {
-                              final msg = messages[i];
+                              final msg = displayMessages[i];
+                              
+                              // Adapt msg to ChatBubble expectation
+                              // ChatBubble expects: id, type or isMe, sender, content, time, avatar
+                              // We need to verify what fields ChatBubble uses.
+                              // Assuming ChatBubble logic:
+                              // if type=='me' -> right side.
                               return ChatBubble(msg: msg);
                             },
                           ),
@@ -134,24 +202,21 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
                             children: [
                               Expanded(
                                 child: TextField(
-                                  decoration: const InputDecoration(
-                                    hintText: 'Type a message...',
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10)),borderSide: BorderSide.none),
+                                  decoration: InputDecoration(
+                                    hintText: LanguageService().tr('type_message'),
+                                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10)),borderSide: BorderSide.none),
                                     filled: true,
                                   ),
-                                  onChanged: (v) => setState(()=>message=v),
-                                  onSubmitted: (v){
-                                    // Send logic here
-                                    setState(()=>message='');
-                                  },
-                                  controller: TextEditingController(text: message),
+                                  onChanged: (v) => message = v, // don't setState here to avoid rebuilds on every char
+                                  controller: _textController,
+                                  onSubmitted: (v) => _sendMessage(),
                                 ),
                               ),
                               const SizedBox(width: 7),
                               ElevatedButton(
                                 child: const Icon(Icons.send, size:18),
                                 style: ElevatedButton.styleFrom(shape:const CircleBorder(), padding:const EdgeInsets.all(12)),
-                                onPressed: (){ setState(()=>message=''); },
+                                onPressed: _sendMessage,
                               ),
                             ],
                           ),
@@ -163,10 +228,10 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                       children: [
                         Row(
-                          children: const [
-                            _StatCard(label: 'Your Rank', value: '#3', color: Colors.blue, icon: Icons.trending_up),
-                            SizedBox(width: 9),
-                            _StatCard(label: 'Total Points', value: '950', color: Colors.amber, icon: Icons.emoji_events),
+                          children: [
+                            _StatCard(label: LanguageService().tr('your_rank'), value: '#3', color: Colors.blue, icon: Icons.trending_up),
+                            const SizedBox(width: 9),
+                            _StatCard(label: LanguageService().tr('total_points'), value: '950', color: Colors.amber, icon: Icons.emoji_events),
                           ],
                         ),
                         const SizedBox(height: 10),
@@ -176,7 +241,7 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Top Reactors', style: TextStyle(fontWeight: FontWeight.bold)),
+                                Text(LanguageService().tr('top_reactors'), style: const TextStyle(fontWeight: FontWeight.bold)),
                                 const SizedBox(height: 6),
                                 ...leaderboard.map((e) => LeaderboardCard(entry: e)),
                               ],
@@ -184,7 +249,7 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
                           ),
                         ),
                         const SizedBox(height: 15),
-                        const Text('Your Achievements', style: TextStyle(fontWeight: FontWeight.bold)),
+                        Text(LanguageService().tr('your_achievements'), style: const TextStyle(fontWeight: FontWeight.bold)),
                         const SizedBox(height: 9),
                         Row(
                           children: [
@@ -207,6 +272,13 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
       ),
     );
   }
+
+  void _sendMessage() {
+    if (_textController.text.trim().isEmpty) return;
+    _meshService.broadcastMessage(_textController.text.trim());
+    _textController.clear();
+    message = '';
+  }
 }
 
 class _StatCard extends StatelessWidget {
@@ -219,7 +291,7 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Card(
-        color: color.withOpacity(0.17),
+        color: color.withValues(alpha: 0.17),
         child: Padding(
           padding: const EdgeInsets.only(top:13, bottom:13),
           child: Column(

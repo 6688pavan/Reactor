@@ -1,0 +1,24 @@
+name: victim_assist_app
+description: A Flutter application to assist victims in emergency situations.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ">=2.12.0 <3.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^0.14.0  # Dependency for OpenStreetMap integration
+  latlong2: ^0.8.1       # Dependency for handling geographical coordinates
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/  # Example asset directory, adjust as needed
+    - assets/icons/    # Example asset directory, adjust as needed

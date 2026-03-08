@@ -45,5 +45,17 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<!-- Nearby Connections Permissions -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Needed for mesh networking in disaster areas</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>Needed for mesh networking in disaster areas</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Needed to discover nearby responders</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mp-connection._tcp</string>
+		<string>_mp-connection._udp</string>
+	</array>
 </dict>
 </plist>

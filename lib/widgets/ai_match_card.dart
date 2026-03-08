@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/language_service.dart';
 
 class AIMatchCard extends StatefulWidget {
   final Map<String, dynamic> match;
@@ -9,6 +10,8 @@ class AIMatchCard extends StatefulWidget {
 
 class _AIMatchCardState extends State<AIMatchCard> {
   bool _expanded = false;
+
+  String _t(String key) => LanguageService().tr(key);
 
   Color getMatchColor(int score) {
     if (score >= 90) return Colors.green.shade600;
@@ -44,16 +47,26 @@ class _AIMatchCardState extends State<AIMatchCard> {
                     children: [
                       Row(
                         children: [
-                          Text(m['victimName'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          Flexible(
+                            child: Text(m['victimName'],
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                overflow: TextOverflow.ellipsis),
+                          ),
                           const SizedBox(width: 8),
                           Container(
                             decoration: BoxDecoration(
                               border: Border.all(
-                                color: m['urgency']=='high' ? Colors.red.shade300 : Colors.orange.shade300),
+                                  color: m['urgency'] == 'high'
+                                      ? Colors.red.shade300
+                                      : Colors.orange.shade300),
                               borderRadius: BorderRadius.circular(4)),
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            child: Text(m['needType'], style: TextStyle(fontSize: 11,
-                              color: m['urgency']=='high' ? Colors.red.shade700 : Colors.orange.shade700)),
+                            child: Text(m['needType'],
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    color: m['urgency'] == 'high'
+                                        ? Colors.red.shade700
+                                        : Colors.orange.shade700)),
                           ),
                         ],
                       ),
@@ -75,11 +88,15 @@ class _AIMatchCardState extends State<AIMatchCard> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Container(
-                      decoration: BoxDecoration(color: getMatchBgColor(m['matchScore']), borderRadius: BorderRadius.circular(10)),
+                      decoration: BoxDecoration(
+                          color: getMatchBgColor(m['matchScore']),
+                          borderRadius: BorderRadius.circular(10)),
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                      child: Text('${m['matchScore']}%', style: TextStyle(color:getMatchColor(m['matchScore']), fontSize: 13)),
+                      child: Text('${m['matchScore']}%',
+                          style: TextStyle(color: getMatchColor(m['matchScore']), fontSize: 13)),
                     ),
-                    const Text("Match", style: TextStyle(fontSize: 11))
+                    Text(_t('match'),
+                        style: const TextStyle(fontSize: 11))
                   ],
                 )
               ],
@@ -89,14 +106,14 @@ class _AIMatchCardState extends State<AIMatchCard> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text("Match Confidence", style: TextStyle(fontSize: 12)),
+                Text(_t('match_confidence'), style: const TextStyle(fontSize: 12)),
                 Text("${m['matchScore']}%", style: const TextStyle(fontSize: 12)),
               ],
             ),
             SizedBox(
               height: 7,
               child: LinearProgressIndicator(
-                value: m['matchScore']/100.0,
+                value: m['matchScore'] / 100.0,
                 backgroundColor: Colors.grey[200],
                 color: getMatchColor(m['matchScore']),
               ),
@@ -110,43 +127,49 @@ class _AIMatchCardState extends State<AIMatchCard> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Divider(),
-                  const Text("Why this match?", style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                  Text(_t('why_this_match'),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 5),
-                  ...List.generate(m['reasons'].length, (i) =>
-                    Row(
-                      children:[
-                        const Icon(Icons.check_circle, size:17, color:Colors.green),
-                        const SizedBox(width:7),
-                        Flexible(child: Text(m['reasons'][i], style: const TextStyle(fontSize: 13))),
-                      ])),
+                  ...List.generate(
+                      m['reasons'].length,
+                      (i) => Row(children: [
+                            const Icon(Icons.check_circle, size: 17, color: Colors.green),
+                            const SizedBox(width: 7),
+                            Flexible(
+                                child: Text(m['reasons'][i],
+                                    style: const TextStyle(fontSize: 13))),
+                          ])),
                   const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: (){},
-                          child: const Text('Accept Match'),
+                          onPressed: () {},
+                          child: Text(_t('accept_match')),
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: (){},
-                          child: const Text('View Details'),
+                          onPressed: () {},
+                          child: Text(_t('view_details')),
                         ),
                       ),
                     ],
                   ),
                   TextButton(
-                    onPressed: ()=>setState(()=>_expanded=false),
-                    child: const Text('Hide Details'),
+                    onPressed: () => setState(() => _expanded = false),
+                    child: Text(_t('hide_details')),
                   ),
                 ],
               ),
               secondChild: ElevatedButton(
-                onPressed: ()=>setState(()=>_expanded=true),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.white, side: BorderSide(color: getMatchColor(m['matchScore']))),
-                child: Text("View Match Details",style:TextStyle(color:getMatchColor(m['matchScore']))),
+                onPressed: () => setState(() => _expanded = true),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    side: BorderSide(color: getMatchColor(m['matchScore']))),
+                child: Text(_t('view_match_details'),
+                    style: TextStyle(color: getMatchColor(m['matchScore']))),
               ),
             )
           ],

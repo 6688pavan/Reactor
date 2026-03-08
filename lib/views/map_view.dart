@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import '../widgets/filter_chip_bar.dart';
 import '../widgets/facility_marker.dart';
+import '../services/language_service.dart';
 import '../widgets/sos_pin.dart';
-import '../widgets/map_heatmap_layer.dart';
 import '../widgets/sos_details_card.dart';
 import '../widgets/legend_card.dart';
 
@@ -12,7 +15,7 @@ class MapView extends StatefulWidget {
   State<MapView> createState() => _MapViewState();
 }
 
-class _MapViewState extends State<MapView> {
+class _MapViewState extends State<MapView> with TickerProviderStateMixin {
   String filter = 'all';
   Map<String, IconData> filterIcons = {
     'all': Icons.location_pin,
@@ -22,40 +25,139 @@ class _MapViewState extends State<MapView> {
     'medical': Icons.healing,
     'clothes': Icons.checkroom,
   };
-  List<Map<String, dynamic>> sosPoints = [
-    {'id':1,'type':'medical','urgency':'high','x':0.75,'y':0.3,'name':'Sarah Johnson','distance':'0.5 km'},
-    {'id':2,'type':'food','urgency':'medium','x':0.45,'y':0.5,'name':'Michael Chen','distance':'1.2 km'},
-    {'id':3,'type':'shelter','urgency':'high','x':0.65,'y':0.65,'name':'Emma Williams','distance':'0.8 km'},
-    {'id':4,'type':'water','urgency':'medium','x':0.3,'y':0.4,'name':'David Brown','distance':'1.5 km'},
-    {'id':5,'type':'clothes','urgency':'low','x':0.8,'y':0.75,'name':'Lisa Anderson','distance':'2.1 km'},
-    {'id':6,'type':'medical','urgency':'high','x':0.55,'y':0.25,'name':'James Wilson','distance':'1.8 km'},
-  ];
-  List<Map<String, dynamic>> facilities = [
-    {'type':'team','x':0.2,'y':0.8,'label':'Rescue Team Alpha'},
-    {'type':'depot','x':0.85,'y':0.2,'label':'Supply Depot'},
-    {'type':'shelter','x':0.5,'y':0.85,'label':'Emergency Shelter'},
-  ];
+
+  // Fallback: Ho Chi Minh City
+  final LatLng _fallback = const LatLng(10.7769, 106.7009);
+  LatLng? _myLocation;
+  bool _locating = true;
+  String? _locationError;
+
+  late List<Map<String, dynamic>> sosPoints;
+  late List<Map<String, dynamic>> facilities;
+
+  final MapController _mapController = MapController();
+
+  // Pulse animation for location dot
+  late AnimationController _pulseController;
+  late Animation<double> _pulseAnim;
+
+  void _onLocaleChange() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 1),
+    )..repeat(reverse: true);
+    _pulseAnim = Tween<double>(begin: 0.7, end: 1.3).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+
+    _buildDemoData(_fallback); // placeholder until real location arrives
+
+    LanguageService().currentLocale.addListener(_onLocaleChange);
+    _fetchLocation();
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    LanguageService().currentLocale.removeListener(_onLocaleChange);
+    super.dispose();
+  }
+
+  Future<void> _fetchLocation() async {
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever) {
+        setState(() {
+          _locationError = 'Location permission permanently denied.';
+          _locating = false;
+        });
+        return;
+      }
+      if (permission == LocationPermission.denied) {
+        setState(() {
+          _locationError = 'Location permission denied.';
+          _locating = false;
+        });
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      final loc = LatLng(pos.latitude, pos.longitude);
+      setState(() {
+        _myLocation = loc;
+        _locating = false;
+        _buildDemoData(loc); // reposition SOS pins around real location
+      });
+
+      // Give the map a moment to build before moving
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (mounted) {
+        _mapController.move(loc, 15.0);
+      }
+    } catch (e) {
+      setState(() {
+        _locationError = 'Could not get location.';
+        _locating = false;
+      });
+    }
+  }
+
+  /// Generates demo SOS pins and facilities scattered around [center].
+  /// Offsets are in degrees: ~0.001° ≈ 111 m at equator.
+  void _buildDemoData(LatLng center) {
+    final lat = center.latitude;
+    final lng = center.longitude;
+    sosPoints = [
+      {'id':1,'type':'medical', 'urgency':'high',   'lat':lat+0.0011,'lng':lng-0.0019,'name':'Alex R.','distance':'0.2 km'},
+      {'id':2,'type':'food',    'urgency':'medium',  'lat':lat-0.0014,'lng':lng+0.0020,'name':'Jamie L.','distance':'0.3 km'},
+      {'id':3,'type':'shelter', 'urgency':'high',   'lat':lat+0.0006,'lng':lng+0.0030,'name':'Sam K.','distance':'0.4 km'},
+      {'id':4,'type':'water',   'urgency':'medium',  'lat':lat-0.0029,'lng':lng+0.0001,'name':'Taylor M.','distance':'0.5 km'},
+      {'id':5,'type':'clothes', 'urgency':'low',    'lat':lat+0.0021,'lng':lng-0.0020,'name':'Jordan P.','distance':'0.6 km'},
+      {'id':6,'type':'medical', 'urgency':'high',   'lat':lat-0.0009,'lng':lng+0.0040,'name':'Casey W.','distance':'0.4 km'},
+    ];
+    facilities = [
+      {'type':'team',    'lat':lat-0.0040,'lng':lng+0.0050,'label':'Rescue Team Alpha'},
+      {'type':'depot',   'lat':lat+0.0031,'lng':lng-0.0050,'label':'Supply Depot'},
+      {'type':'shelter', 'lat':lat-0.0020,'lng':lng-0.0040,'label':'Emergency Shelter'},
+    ];
+  }
+
   Map<String, dynamic>? selectedPoint;
+
+  LatLng get _effectiveCenter => _myLocation ?? _fallback;
 
   @override
   Widget build(BuildContext context) {
     final filters = [
-      FilterChipItem(id:'all',label:'All',icon:filterIcons['all']!),
-      FilterChipItem(id:'food',label:'Food',icon:filterIcons['food']!),
-      FilterChipItem(id:'shelter',label:'Shelter',icon:filterIcons['shelter']!),
-      FilterChipItem(id:'water',label:'Water',icon:filterIcons['water']!),
-      FilterChipItem(id:'medical',label:'Medical',icon:filterIcons['medical']!),
-      FilterChipItem(id:'clothes',label:'Clothes',icon:filterIcons['clothes']!),
+      FilterChipItem(id:'all',  label:LanguageService().tr('all_alerts'), icon:filterIcons['all']!),
+      FilterChipItem(id:'food', label:LanguageService().tr('food'),       icon:filterIcons['food']!),
+      FilterChipItem(id:'shelter',label:LanguageService().tr('shelter'),  icon:filterIcons['shelter']!),
+      FilterChipItem(id:'water',  label:LanguageService().tr('water'),    icon:filterIcons['water']!),
+      FilterChipItem(id:'medical',label:LanguageService().tr('medical'),  icon:filterIcons['medical']!),
+      FilterChipItem(id:'clothes',label:LanguageService().tr('clothes'),  icon:filterIcons['clothes']!),
     ];
     var filteredSos = filter == 'all'
         ? sosPoints
-        : sosPoints.where((p)=>p['type']==filter).toList();
+        : sosPoints.where((p) => p['type'] == filter).toList();
+
     return Scaffold(
       body: SafeArea(
         child: Stack(
           children: [
             Column(children: [
-              // Gradient header
+              // ── Gradient header ──────────────────────────────────
               Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(colors: [Colors.purple, Colors.deepPurple]),
@@ -70,119 +172,148 @@ class _MapViewState extends State<MapView> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Live Map',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:20)),
-                        Text('${filteredSos.length} active SOS',style:TextStyle(color:Colors.blue[50],fontSize:13)),
+                        Text(LanguageService().tr('live_map'),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
+                        Text('${filteredSos.length} ${LanguageService().tr('active_sos')}',
+                            style: TextStyle(color: Colors.blue[50], fontSize: 13)),
+                        if (_myLocation != null)
+                          Text(
+                            '📍 ${_myLocation!.latitude.toStringAsFixed(4)}°, ${_myLocation!.longitude.toStringAsFixed(4)}°',
+                            style: const TextStyle(color: Colors.white70, fontSize: 11),
+                          ),
+                        if (_locationError != null)
+                          Text(_locationError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
                       ],
                     ),
                     IconButton(
-                      onPressed: (){}, icon: Icon(Icons.navigation, color: Colors.white)),
+                      onPressed: () => _mapController.move(_effectiveCenter, 15.0),
+                      icon: const Icon(Icons.my_location, color: Colors.white),
+                      tooltip: 'My Location',
+                    ),
                   ],
                 ),
               ),
-              // Filter bar
+              // ── Filter bar ───────────────────────────────────────
               Container(
                 color: Colors.white,
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 8,horizontal: 3),
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 3),
                 child: FilterChipBar(
                   filters: filters,
                   selectedId: filter,
-                  onSelected: (v)=> setState(()=>filter=v),
+                  onSelected: (v) => setState(() => filter = v),
                 ),
               ),
-              // MAP AREA
+              // ── Map ──────────────────────────────────────────────
               Expanded(
-                child: LayoutBuilder(
-                  builder: (ctx, constraints) {
-                    final width = constraints.maxWidth;
-                    final height = constraints.maxHeight;
-                    return Stack(
+                child: Stack(
+                  children: [
+                    FlutterMap(
+                      mapController: _mapController,
+                      options: MapOptions(
+                        initialCenter: _effectiveCenter,
+                        initialZoom: 15.0,
+                        onTap: (_, __) => setState(() => selectedPoint = null),
+                      ),
                       children: [
-                        // MAP BG pattern
-                        Container(
-                          width: width, height: height,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFE3F2FD), Color(0xFFF1F8E9), Color(0xFFE3F2FD)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: CustomPaint(
-                            painter: _GridPatternPainter(),
-                          ),
+                        TileLayer(
+                          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                          userAgentPackageName: 'com.example.aciyls_responder_app',
                         ),
-                        const MapHeatmapLayer(),
-                        // Facility markers
-                        ...facilities.map((f) => FacilityMarker(
-                          type: f['type'], label: f['label'],
-                          x: width*f['x'], y: height*f['y'],
-                        )),
-                        // SOS Pins
-                        ...filteredSos.map((p)=>
-                          SOSPin(
-                            x: width*p['x'], y: height*p['y'], urgency: p['urgency'],
-                            onTap: ()=>setState(()=>selectedPoint=p),
-                          ),
-                        ),
-                        // Current location pin
-                        Positioned(
-                          left: width/2-16,top: height/2-16,
-                          child: Column(
-                            children:[
-                              Container(
-                                width:32, height:32,
-                                decoration: BoxDecoration(
-                                  color:Colors.green, shape:BoxShape.circle,
-                                  border: Border.all(width:3,color:Colors.white)),
-                                child: const Icon(Icons.person_pin_circle, color:Colors.white),
+                        MarkerLayer(
+                          markers: [
+                            // SOS markers
+                            ...filteredSos.map((p) => Marker(
+                              point: LatLng(p['lat'], p['lng']),
+                              width: 40, height: 40,
+                              child: SOSPin(
+                                x: 0, y: 0,
+                                urgency: p['urgency'],
+                                onTap: () => setState(() => selectedPoint = p),
                               ),
-                            ])),
-                        // Legend (absolute)
-                        Positioned(
-                          top: 26,right: 8,
-                          child: const LegendCard(),
+                            )),
+                            // Facility markers
+                            ...facilities.map((f) => Marker(
+                              point: LatLng(f['lat'], f['lng']),
+                              width: 120, height: 60,
+                              child: FacilityMarker(type: f['type'], label: f['label'], x: 0, y: 0),
+                            )),
+                            // ── Blue "You" dot at real GPS ──────────
+                            Marker(
+                              point: _effectiveCenter,
+                              width: 44, height: 44,
+                              child: AnimatedBuilder(
+                                animation: _pulseAnim,
+                                builder: (_, __) => Transform.scale(
+                                  scale: _pulseAnim.value,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: Colors.blue,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(width: 3, color: Colors.white),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.blue.withValues(alpha: 0.45),
+                                          blurRadius: 12,
+                                          spreadRadius: 4,
+                                        ),
+                                      ],
+                                    ),
+                                    child: const Icon(Icons.person, color: Colors.white, size: 22),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        // POPUP: if selected
-                        if(selectedPoint!=null)
-                          Positioned(
-                            bottom: 10, left: 8, right: 8,
-                            child: SOSDetailsCard(
-                              name: selectedPoint!['name'],
-                              type: selectedPoint!['type'],
-                              urgency: selectedPoint!['urgency'],
-                              distance: selectedPoint!['distance'],
-                              onClose: ()=>setState(()=>selectedPoint=null),
-                              onViewDetails: (){/*open details page*/},
-                              onNavigate: (){/*navigation logic*/},
+                      ],
+                    ),
+                    // Loading overlay while fetching GPS
+                    if (_locating)
+                      Container(
+                        color: Colors.black26,
+                        child: const Center(
+                          child: Card(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CircularProgressIndicator(),
+                                  SizedBox(width: 16),
+                                  Text('Locating you…'),
+                                ],
+                              ),
                             ),
                           ),
-                      ],
-                    );
-                  },
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ]),
+            // Legend
+            Positioned(
+              top: 148, right: 8,
+              child: const LegendCard(),
+            ),
+            // SOS popup
+            if (selectedPoint != null)
+              Positioned(
+                bottom: 10, left: 8, right: 8,
+                child: SOSDetailsCard(
+                  name: selectedPoint!['name'],
+                  type: selectedPoint!['type'],
+                  urgency: selectedPoint!['urgency'],
+                  distance: selectedPoint!['distance'],
+                  onClose: () => setState(() => selectedPoint = null),
+                  onViewDetails: () {},
+                  onNavigate: () {},
+                ),
+              ),
           ],
         ),
       ),
     );
   }
-}
-
-class _GridPatternPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.grey.shade300
-      ..strokeWidth = 1;
-    for (double i = 0; i < size.width; i += 40) {
-      canvas.drawLine(Offset(i, 0), Offset(i, size.height), paint);
-    }
-    for (double j = 0; j < size.height; j += 40) {
-      canvas.drawLine(Offset(0, j), Offset(size.width, j), paint);
-    }
-  }
-  @override bool shouldRepaint(_GridPatternPainter old) => false;
 }

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import '../../services/language_service.dart';
 
 class CitizenMapView extends StatefulWidget {
   const CitizenMapView({Key? key}) : super(key: key);
@@ -6,7 +10,7 @@ class CitizenMapView extends StatefulWidget {
   State<CitizenMapView> createState() => _CitizenMapViewState();
 }
 
-class _CitizenMapViewState extends State<CitizenMapView> {
+class _CitizenMapViewState extends State<CitizenMapView> with TickerProviderStateMixin {
   bool showLayers = false;
   Map<String, bool> layers = {
     'Rainfall': true,
@@ -15,176 +19,397 @@ class _CitizenMapViewState extends State<CitizenMapView> {
     'Reports': true,
   };
 
+  // Location state
+  LatLng? _myLocation;
+  bool _locating = true;
+  String? _locationError;
+
+  // Fallback center (Ho Chi Minh City)
+  static const LatLng _fallback = LatLng(10.7769, 106.7009);
+
+  final MapController _mapController = MapController();
+
+  // Pulse animation for blue dot
+  late AnimationController _pulseController;
+  late Animation<double> _pulseAnim;
+
+  void _onLocaleChange() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 1),
+    )..repeat(reverse: true);
+    _pulseAnim = Tween<double>(begin: 0.8, end: 1.25).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+    LanguageService().currentLocale.addListener(_onLocaleChange);
+    _fetchLocation();
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    LanguageService().currentLocale.removeListener(_onLocaleChange);
+    super.dispose();
+  }
+
+  Future<void> _fetchLocation() async {
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever) {
+        setState(() {
+          _locationError = 'Location access denied permanently.';
+          _locating = false;
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Location permission denied. Showing approximate area.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+      if (permission == LocationPermission.denied) {
+        setState(() {
+          _locationError = 'Location access denied.';
+          _locating = false;
+        });
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+
+      final loc = LatLng(pos.latitude, pos.longitude);
+      setState(() {
+        _myLocation = loc;
+        _locating = false;
+      });
+
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (mounted) {
+        _mapController.move(loc, 15.0);
+      }
+    } catch (e) {
+      setState(() {
+        _locationError = 'Could not determine location.';
+        _locating = false;
+      });
+    }
+  }
+
+  LatLng get _effectiveCenter => _myLocation ?? _fallback;
+
   @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        // Map BG and overlays
         Column(
           children: [
-            // Header
+            // ── Header ──────────────────────────────────────────────
             Container(
               color: Colors.white,
-              padding: const EdgeInsets.fromLTRB(6,18,6,11),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(6, 18, 6, 11),
+              child: Column(
                 children: [
-                  BackButton(color: Colors.grey.shade700),
-                  const SizedBox(width:5),
-                  const Text('Flood Forecast Map',style:TextStyle(fontWeight:FontWeight.bold, fontSize:17)),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.layers,color:Colors.blue),
-                    onPressed: ()=>setState(()=>showLayers=!showLayers),
+                  Row(
+                    children: [
+                      BackButton(color: Colors.grey.shade700),
+                      const SizedBox(width: 5),
+                      Text(
+                        LanguageService().tr('flood_forecast_map'),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                      ),
+                      const Spacer(),
+                      if (_locating)
+                        const SizedBox(
+                          width: 20, height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: const Icon(Icons.layers, color: Colors.blue),
+                        onPressed: () => setState(() => showLayers = !showLayers),
+                      ),
+                      // Recenter to my location
+                      IconButton(
+                        icon: const Icon(Icons.my_location, color: Colors.blue),
+                        onPressed: () => _mapController.move(_effectiveCenter, 15.0),
+                        tooltip: 'My Location',
+                      ),
+                    ],
                   ),
+                  // Coordinates chip
+                  if (_myLocation != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: Colors.blue.shade200),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.location_on, color: Colors.blue, size: 13),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${_myLocation!.latitude.toStringAsFixed(4)}°, ${_myLocation!.longitude.toStringAsFixed(4)}°',
+                                  style: TextStyle(
+                                    color: Colors.blue.shade800,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_locationError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4, left: 12),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 14),
+                          const SizedBox(width: 4),
+                          Text(_locationError!, style: const TextStyle(color: Colors.orange, fontSize: 11)),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
-            // Map container (flex)
+            // ── Map using flutter_map (real tiles) ───────────────────
             Expanded(
-              child: LayoutBuilder(builder: (ctx,constraints){
-                final width = constraints.maxWidth;
-                final height = constraints.maxHeight;
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Heatmap BG, grid
-                    Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(colors:[Color(0xFFE3F2FD),Color(0xFFF1F8E9)],begin:Alignment.topLeft,end:Alignment.bottomRight),
+              child: Stack(
+                children: [
+                  FlutterMap(
+                    mapController: _mapController,
+                    options: MapOptions(
+                      initialCenter: _effectiveCenter,
+                      initialZoom: 15.0,
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'com.example.aciyls_responder_app',
                       ),
-                    ),
-                    CustomPaint(
-                      size: Size(width,height),
-                      painter: _CitizenMapGridPainter(),
-                    ),
-                    // Zones
-                    if(layers['Rainfall']==true)
-                      Positioned(left:width*0.23, top:height*0.22, child: _ZoneCircle(size:110, color: Colors.red.withOpacity(0.30))),
-                    if(layers['River Overflow']==true)
-                      Positioned(right:width*0.23, top:height*0.49, child: _ZoneCircle(size:140, color: Colors.orange.withOpacity(0.25))),
-                    Positioned(left:width*0.33, bottom:height*0.24, child: _ZoneCircle(size:90, color: Colors.yellow.withOpacity(0.22))),
-                    // Pins and user (simulate)
-                    if(layers['Reports']==true)...[
-                      Positioned(left: width*0.32, top: height*0.33, child: _PinCircle(color:Colors.red, label:'Water 4ft')), // red pin
-                      Positioned(right: width*0.29, top: height*0.52, child: _PinCircle(color:Colors.orange, label:'Blocked Rd')), // orange
-                      Positioned(left: width*0.50, bottom: height*0.34, child: _PinCircle(color:Colors.blue, label:'You',icon:Icons.place)), //user
-                    ],
-                    // Legend box
-                    Positioned(
-                      top:16, left:16,
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Column(
-                            crossAxisAlignment:CrossAxisAlignment.start,
-                            children: [
-                              const Text('Flood Severity',style:TextStyle(fontSize: 11)),
-                              Row(children:[_LegendDot(color:Colors.red),const SizedBox(width:4),const Text('High Risk',style:TextStyle(fontSize:11))]),
-                              Row(children:[_LegendDot(color:Colors.orange),const SizedBox(width:4),const Text('Moderate',style:TextStyle(fontSize:11))]),
-                              Row(children:[_LegendDot(color:Colors.yellow),const SizedBox(width:4),const Text('Low Risk',style:TextStyle(fontSize:11))]),
-                              Row(children:[_LegendDot(color:Colors.green),const SizedBox(width:4),const Text('Safe',style:TextStyle(fontSize:11))]),
-                            ],
+                      // Flood zone overlays as polygon/circle layers
+                      if (layers['Rainfall'] == true)
+                        CircleLayer(circles: [
+                          CircleMarker(
+                            point: LatLng(
+                              _effectiveCenter.latitude + 0.002,
+                              _effectiveCenter.longitude - 0.002,
+                            ),
+                            radius: 180,
+                            useRadiusInMeter: true,
+                            color: Colors.red.withValues(alpha: 0.25),
+                            borderColor: Colors.red,
+                            borderStrokeWidth: 1.5,
                           ),
-                        ),
-                      ),
-                    ),
-                    // +Report Floating btn
-                    Positioned(
-                      bottom:24, right:16,
-                      child: FloatingActionButton(
-                        heroTag: "map_add",
-                        shape:const CircleBorder(),backgroundColor:Colors.blue,onPressed:(){},child:const Icon(Icons.add)),
-                    ),
-                    if(showLayers)
-                      Positioned(
-                        top: 65, right: 20,
-                        child: Material(
-                          color:Colors.transparent,
-                          child: Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(15),
-                              child: Column(
-                                crossAxisAlignment:CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Map Layers',style:TextStyle(fontWeight:FontWeight.bold)),
-                                  const SizedBox(height:11),
-                                  ...layers.keys.map((l)=>Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children:[
-                                      Text(l,style:const TextStyle(fontSize:13)),
-                                      Checkbox(value: layers[l] == true, onChanged: (v) => setState(() => layers[l] = v ?? false)),
-                                    ],
-                                  )),
-                                  const SizedBox(height:8),
-                                  TextButton(onPressed:()=>setState(()=>showLayers=false), child:const Text('Close')),
-                                ],
+                        ]),
+                      if (layers['River Overflow'] == true)
+                        CircleLayer(circles: [
+                          CircleMarker(
+                            point: LatLng(
+                              _effectiveCenter.latitude - 0.003,
+                              _effectiveCenter.longitude + 0.003,
+                            ),
+                            radius: 220,
+                            useRadiusInMeter: true,
+                            color: Colors.orange.withValues(alpha: 0.22),
+                            borderColor: Colors.orange,
+                            borderStrokeWidth: 1.5,
+                          ),
+                        ]),
+                      if (layers['Reports'] == true)
+                        MarkerLayer(markers: [
+                          _buildReportMarker(
+                            LatLng(_effectiveCenter.latitude + 0.001, _effectiveCenter.longitude - 0.001),
+                            Colors.red, 'Water 4ft',
+                          ),
+                          _buildReportMarker(
+                            LatLng(_effectiveCenter.latitude - 0.002, _effectiveCenter.longitude + 0.002),
+                            Colors.orange, 'Blocked Rd',
+                          ),
+                        ]),
+                      // ── Blue "You" dot at real GPS ────────────────
+                      MarkerLayer(markers: [
+                        Marker(
+                          point: _effectiveCenter,
+                          width: 48,
+                          height: 48,
+                          child: AnimatedBuilder(
+                            animation: _pulseAnim,
+                            builder: (_, __) => Transform.scale(
+                              scale: _pulseAnim.value,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.blue,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(width: 3, color: Colors.white),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.blue.withValues(alpha: 0.5),
+                                      blurRadius: 14,
+                                      spreadRadius: 5,
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(Icons.person, color: Colors.white, size: 24),
                               ),
                             ),
                           ),
                         ),
+                      ]),
+                    ],
+                  ),
+
+                  // Legend overlay
+                  Positioned(
+                    top: 12, left: 12,
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(LanguageService().tr('flood_severity'),
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            _legendRow(Colors.red,    LanguageService().tr('high_risk')),
+                            _legendRow(Colors.orange, LanguageService().tr('moderate_risk')),
+                            _legendRow(Colors.blue,   'You'),
+                          ],
+                        ),
                       ),
-                  ],
-                );
-              }),
+                    ),
+                  ),
+
+                  // Report FAB
+                  Positioned(
+                    bottom: 24, right: 16,
+                    child: FloatingActionButton(
+                      heroTag: "map_add",
+                      shape: const CircleBorder(),
+                      backgroundColor: Colors.blue,
+                      onPressed: () {},
+                      child: const Icon(Icons.add),
+                    ),
+                  ),
+
+                  // Layers panel
+                  if (showLayers)
+                    Positioned(
+                      top: 12, right: 12,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(15),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(LanguageService().tr('map_layers'),
+                                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 11),
+                                ...layers.keys.map((l) => Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      LanguageService().tr(l.toLowerCase().replaceAll(' ', '_')),
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                    Checkbox(
+                                      value: layers[l] == true,
+                                      onChanged: (v) => setState(() => layers[l] = v ?? false),
+                                    ),
+                                  ],
+                                )),
+                                const SizedBox(height: 8),
+                                TextButton(
+                                  onPressed: () => setState(() => showLayers = false),
+                                  child: const Text('Close'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Loading overlay
+                  if (_locating)
+                    Container(
+                      color: Colors.black26,
+                      child: const Center(
+                        child: Card(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CircularProgressIndicator(),
+                                SizedBox(width: 16),
+                                Text('Locating you…'),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
       ],
     );
   }
-}
 
-class _ZoneCircle extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _ZoneCircle({required this.size, required this.color});
-  @override
-  Widget build(BuildContext context) => Container(
-    width:size,height:size,
-    decoration:BoxDecoration(color: color,shape:BoxShape.circle),
-  );
-}
-
-class _PinCircle extends StatelessWidget {
-  final Color color;
-  final String? label;
-  final IconData? icon;
-  const _PinCircle({required this.color,this.label,this.icon});
-  @override
-  Widget build(BuildContext context) => Column(
-    children:[
-      Container(
-        width:35, height:35,
-        decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(18)),
-        alignment:Alignment.center,
-        child: Icon(icon??Icons.warning, color:Colors.white, size:20),
-      ),
-      if(label!=null)Text(label!,style:const TextStyle(fontSize:11)),
-    ],
-  );
-}
-
-class _LegendDot extends StatelessWidget {
-  final Color color;
-  const _LegendDot({required this.color});
-  @override
-  Widget build(BuildContext context) => Container(
-    width:13, height:13, decoration:BoxDecoration(color:color, shape:BoxShape.circle),
-  );
-}
-
-class _CitizenMapGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.black12
-      ..strokeWidth = 1;
-    for (double i = 0; i < size.width; i += 30) {
-      canvas.drawLine(Offset(i, 0), Offset(i, size.height), paint);
-    }
-    for (double j = 0; j < size.height; j += 30) {
-      canvas.drawLine(Offset(0, j), Offset(size.width, j), paint);
-    }
+  Marker _buildReportMarker(LatLng point, Color color, String label) {
+    return Marker(
+      point: point,
+      width: 70,
+      height: 55,
+      child: Column(children: [
+        Container(
+          width: 34, height: 34,
+          decoration: BoxDecoration(
+            color: color, borderRadius: BorderRadius.circular(17),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(Icons.warning, color: Colors.white, size: 18),
+        ),
+        Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
+      ]),
+    );
   }
-  @override bool shouldRepaint(_CitizenMapGridPainter old) => false;
+
+  Widget _legendRow(Color color, String label) {
+    return Row(children: [
+      Container(
+        width: 12, height: 12,
+        margin: const EdgeInsets.only(top: 3, right: 4),
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      Text(label, style: const TextStyle(fontSize: 11)),
+    ]);
+  }
 }

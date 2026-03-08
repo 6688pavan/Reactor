@@ -2,9 +2,28 @@ import 'package:flutter/material.dart';
 import '../widgets/performance_stat_card.dart';
 import '../widgets/info_box.dart';
 import '../widgets/ai_match_card.dart';
+import '../services/language_service.dart';
 
-class AIMatchView extends StatelessWidget {
+class AIMatchView extends StatefulWidget {
   const AIMatchView({Key? key}) : super(key: key);
+  @override
+  State<AIMatchView> createState() => _AIMatchViewState();
+}
+
+class _AIMatchViewState extends State<AIMatchView> {
+  void _onLocaleChange() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    LanguageService().currentLocale.addListener(_onLocaleChange);
+  }
+
+  @override
+  void dispose() {
+    LanguageService().currentLocale.removeListener(_onLocaleChange);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,15 +93,15 @@ class AIMatchView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('AI Match', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
+                  Text(LanguageService().tr('ai_match'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
                   const SizedBox(height: 4),
-                  const Text('Smart victim-reactor pairing', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                  Text(LanguageService().tr('smart_pairing'), style: const TextStyle(color: Colors.white70, fontSize: 13)),
                   const SizedBox(height: 18),
                   Row(
-                    children: const [
-                      PerformanceStatCard(label: 'AI Accuracy', value: '96%', color: Colors.amber, icon: Icons.bolt),
-                      SizedBox(width: 10),
-                      PerformanceStatCard(label: 'Success Rate', value: '94%', color: Colors.green, icon: Icons.trending_up),
+                    children: [
+                      PerformanceStatCard(label: LanguageService().tr('ai_accuracy'), value: '96%', color: Colors.amber, icon: Icons.bolt),
+                      const SizedBox(width: 10),
+                      PerformanceStatCard(label: LanguageService().tr('success_rate'), value: '94%', color: Colors.green, icon: Icons.trending_up),
                     ],
                   ),
                 ],
@@ -91,28 +110,23 @@ class AIMatchView extends StatelessWidget {
             const SizedBox(height: 18),
             // How it Works Info Box
             InfoBox(
-              title: 'How AI Matching Works',
+              title: LanguageService().tr('how_ai_works'),
               icon: Icons.track_changes,
               color: Colors.purple,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  SizedBox(height: 2),
-                  _BulletPoint('Analyzes your skills, location, and availability'),
-                  _BulletPoint('Matches you with victims based on urgency and needs'),
-                  _BulletPoint('Optimizes response time and resource allocation'),
+                children: [
+                  const SizedBox(height: 2),
+                  _BulletPoint(LanguageService().tr('ai_works_1')),
+                  _BulletPoint(LanguageService().tr('ai_works_2')),
+                  _BulletPoint(LanguageService().tr('ai_works_3')),
                 ],
               ),
             ),
             const SizedBox(height: 22),
             // Top Matches title and list
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Top Matches for You', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                Chip(label: Row(mainAxisSize: MainAxisSize.min, children: const [Icon(Icons.bolt, size:15, color: Colors.amber), SizedBox(width:3), Text('AI Powered')]), backgroundColor: Colors.amber.shade50),
-              ],
-            ),
+            Text(LanguageService().tr('top_matches'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 10),
             const SizedBox(height: 7),
             ...matchList.map((m) => AIMatchCard(match: m)),
             const SizedBox(height: 18),
@@ -124,13 +138,13 @@ class AIMatchView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Your AI Performance', style: TextStyle(fontWeight: FontWeight.bold)),
+                    Text(LanguageService().tr('your_performance'), style: const TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 14),
                     Row(
                       children: [
                         Expanded(
                           child: Column(children: [
-                            const Text('Successful Matches'),
+                            Text(LanguageService().tr('successful_matches')),
                             const SizedBox(height: 2),
                             LinearProgressIndicator(value: 1.0, color: Colors.blue),
                             const SizedBox(height: 2),
@@ -140,7 +154,7 @@ class AIMatchView extends StatelessWidget {
                         const SizedBox(width: 15),
                         Expanded(
                           child: Column(children: [
-                            const Text('Avg Response Time'),
+                            Text(LanguageService().tr('avg_response_time')),
                             const SizedBox(height:2),
                             LinearProgressIndicator(value: 0.75, color: Colors.green),
                             const SizedBox(height:2),
@@ -150,7 +164,7 @@ class AIMatchView extends StatelessWidget {
                         const SizedBox(width: 15),
                         Expanded(
                           child: Column(children: [
-                            const Text('Match Accuracy'),
+                            Text(LanguageService().tr('match_accuracy')),
                             const SizedBox(height:2),
                             LinearProgressIndicator(value: 0.96, color: Colors.purple),
                             const SizedBox(height:2),
@@ -166,12 +180,12 @@ class AIMatchView extends StatelessWidget {
             // Pro Tip
             const SizedBox(height: 13),
             InfoBox(
-              title: 'Pro Tip',
+              title: LanguageService().tr('pro_tip'),
               icon: Icons.lightbulb,
               color: Colors.blue,
-              child: const Padding(
-                padding: EdgeInsets.only(top: 3),
-                child: Text('Accepting AI matches quickly improves your accuracy score and helps more victims faster!', style: TextStyle(fontSize: 13)),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(LanguageService().tr('pro_tip_msg'), style: const TextStyle(fontSize: 13)),
               ),
             ),
             const SizedBox(height: 25),
