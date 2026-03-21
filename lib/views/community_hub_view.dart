@@ -5,6 +5,7 @@ import '../widgets/leaderboard_card.dart';
 import '../widgets/achievement_badge.dart';
 import '../services/mesh_service.dart';
 import '../services/language_service.dart';
+import '../widgets/spinning_refresh_icon.dart';
 
 class CommunityHubView extends StatefulWidget {
   const CommunityHubView({Key? key}) : super(key: key);
@@ -93,6 +94,8 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
           'time':    timeStr,
           'avatar':  isMe ? 'YO' : (sender.isNotEmpty ? sender[0].toUpperCase() : '?'),
           'isSOS':   isSOS,
+          if (m['lat'] != null) 'lat': m['lat'],
+          if (m['lng'] != null) 'lng': m['lng'],
         };
       }).toList().reversed,
     ];
@@ -135,6 +138,13 @@ class _CommunityHubViewState extends State<CommunityHubView> with SingleTickerPr
                                 // Show peer count or "Initializing..."
                                 'Mesh: ${_meshService.connectedDevicesCount} Peers',
                                 style: const TextStyle(color: Colors.white, fontSize: 12),
+                              ),
+                              const SizedBox(width: 6),
+                              SpinningRefreshIcon(
+                                isRefreshing: _meshService.isRefreshing,
+                                onTap: () => _meshService.refresh(),
+                                color: Colors.white,
+                                size: 14,
                               ),
                             ],
                           ),

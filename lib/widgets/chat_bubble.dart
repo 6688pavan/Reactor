@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../views/sos_route_map_view.dart';
 
 class ChatBubble extends StatelessWidget {
   final Map<String, dynamic> msg;
@@ -13,6 +14,14 @@ class ChatBubble extends StatelessWidget {
 
     // ── SOS alert bubble ─────────────────────────────────────────────────────
     if (isSOS) {
+      final double? lat = msg['lat'] != null
+          ? double.tryParse(msg['lat'].toString())
+          : null;
+      final double? lng = msg['lng'] != null
+          ? double.tryParse(msg['lng'].toString())
+          : null;
+      final hasLocation = lat != null && lng != null;
+
       return Container(
         margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
         decoration: BoxDecoration(
@@ -53,6 +62,45 @@ class ChatBubble extends StatelessWidget {
               msg['content'] ?? '',
               style: const TextStyle(color: Colors.white, fontSize: 13),
             ),
+            if (hasLocation) ...[
+              const SizedBox(height: 10),
+              GestureDetector(
+                onTap: () {
+                  Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => SOSRouteMapView(
+                      citizenLat: lat,
+                      citizenLng: lng,
+                      citizenName: msg['sender'] as String?,
+                      need: _extractNeed(msg['content'] as String?),
+                    ),
+                  ));
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.4), width: 1),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.map_outlined, color: Colors.white, size: 16),
+                      SizedBox(width: 6),
+                      Text(
+                        '📍 View on Map  →',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       );
@@ -197,5 +245,13 @@ class ChatBubble extends StatelessWidget {
       if (raw.length == 5) return raw;
     } catch (_) {}
     return raw.length > 5 ? raw.substring(0, 5) : raw;
+  }
+
+  /// Tries to extract the need keyword from the SOS content string.
+  /// e.g. "🆘 SOS ALERT — Citizen needs food at …" → "food"
+  String? _extractNeed(String? content) {
+    if (content == null) return null;
+    final match = RegExp(r'needs\s+(\w+)').firstMatch(content);
+    return match?.group(1);
   }
 }

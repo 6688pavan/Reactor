@@ -3,6 +3,7 @@ import '../../widgets/channel_selector.dart';
 import '../../widgets/chat_bubble.dart';
 import '../../services/mesh_service.dart';
 import '../../services/language_service.dart';
+import '../../widgets/spinning_refresh_icon.dart';
 
 class CitizenCommunityView extends StatefulWidget {
   const CitizenCommunityView({Key? key}) : super(key: key);
@@ -79,6 +80,8 @@ class _CitizenCommunityViewState extends State<CitizenCommunityView> {
           'time':    timeStr,
           'avatar':  isMe ? 'YO' : (sender.isNotEmpty ? sender[0].toUpperCase() : '?'),
           'isSOS':   isSOS,
+          if (m['lat'] != null) 'lat': m['lat'],
+          if (m['lng'] != null) 'lng': m['lng'],
         };
       }).toList().reversed,
     ];
@@ -127,6 +130,13 @@ class _CitizenCommunityViewState extends State<CitizenCommunityView> {
                               Text(
                                 'Mesh: ${_meshService.connectedDevicesCount} Peers',
                                 style: const TextStyle(color: Colors.white, fontSize: 12),
+                              ),
+                              const SizedBox(width: 6),
+                              SpinningRefreshIcon(
+                                isRefreshing: _meshService.isRefreshing,
+                                onTap: () => _meshService.refresh(),
+                                color: Colors.white,
+                                size: 14,
                               ),
                             ],
                           ),

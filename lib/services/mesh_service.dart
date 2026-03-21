@@ -17,6 +17,8 @@ class MeshMessage {
   final String content;
   final String time;
   final bool isSOS;
+  final double? lat;
+  final double? lng;
 
   MeshMessage({
     required this.id,
@@ -24,6 +26,8 @@ class MeshMessage {
     required this.content,
     required this.time,
     this.isSOS = false,
+    this.lat,
+    this.lng,
   });
 
   Map<String, String> toMap() => {
@@ -32,6 +36,8 @@ class MeshMessage {
     'content': content,
     'time': time,
     'isSOS': isSOS ? '1' : '0',
+    if (lat != null) 'lat': lat.toString(),
+    if (lng != null) 'lng': lng.toString(),
   };
 
   factory MeshMessage.fromMap(Map<String, dynamic> m) => MeshMessage(
@@ -40,6 +46,8 @@ class MeshMessage {
     content: m['content'] as String? ?? '',
     time: m['time'] as String? ?? '',
     isSOS: (m['isSOS'] as String?) == '1',
+    lat: m['lat'] != null ? double.tryParse(m['lat'].toString()) : null,
+    lng: m['lng'] != null ? double.tryParse(m['lng'].toString()) : null,
   );
 }
 
@@ -54,6 +62,9 @@ class MeshService extends ChangeNotifier {
   // Connected endpoints: endpointId -> endpointName
   final Map<String, String> _connectedEndpoints = {};
 
+  // Track endpoints currently in the process of connecting to avoid redundant requests
+  final Set<String> _connectingEndpoints = {};
+
   // Deduplication set — keyed by message id
   final Set<String> _seenMessageIds = {};
 
@@ -67,8 +78,10 @@ class MeshService extends ChangeNotifier {
 
   bool _isAdvertising = false;
   bool _isDiscovering = false;
+  bool _isRefreshing = false;
 
   bool get isConnected => _connectedEndpoints.isNotEmpty;
+  bool get isRefreshing => _isRefreshing;
   int  get connectedDevicesCount => _connectedEndpoints.length;
 
   // ── Permissions ────────────────────────────────────────────────────────────
@@ -86,8 +99,9 @@ class MeshService extends ChangeNotifier {
 
   // ── Init ───────────────────────────────────────────────────────────────────
   Future<void> init(String userName) async {
+    _userName = userName; // Allow updating username
     if (_isAdvertising || _isDiscovering) return;
-    _userName = userName;
+    
     final granted = await checkPermissions();
     if (!granted) {
       debugPrint('MeshService: permissions not granted');
@@ -109,9 +123,11 @@ class MeshService extends ChangeNotifier {
         serviceId: 'com.aciyls.responder',
       );
       _isAdvertising = ok;
+      debugPrint('MeshService: startAdvertising ok=$ok');
       notifyListeners();
     } catch (e) {
       debugPrint('MeshService advertising error: $e');
+      _isAdvertising = false;
     }
   }
 
@@ -126,17 +142,47 @@ class MeshService extends ChangeNotifier {
         serviceId: 'com.aciyls.responder',
       );
       _isDiscovering = ok;
+      debugPrint('MeshService: startDiscovery ok=$ok');
       notifyListeners();
     } catch (e) {
       debugPrint('MeshService discovery error: $e');
+      _isDiscovering = false;
     }
   }
 
-  void stopAll() {
-    Nearby().stopAdvertising();
-    Nearby().stopDiscovery();
-    Nearby().stopAllEndpoints();
+  Future<void> refresh() async {
+    debugPrint('MeshService: Manually refreshing mesh (CLEAN RESTART)...');
+    _isRefreshing = true;
+    notifyListeners();
+    
+    // Properly await the stops
+    await Nearby().stopAdvertising();
+    await Nearby().stopDiscovery();
+    await Nearby().stopAllEndpoints();
+    
     _connectedEndpoints.clear();
+    _connectingEndpoints.clear();
+    _isAdvertising = false;
+    _isDiscovering = false;
+    notifyListeners();
+    
+    // More generous delay for radio hardware to settle
+    await Future.delayed(const Duration(milliseconds: 1500));
+    
+    await startAdvertising();
+    await startDiscovery();
+    
+    _isRefreshing = false;
+    notifyListeners();
+    debugPrint('MeshService: Refresh complete. Adv=$_isAdvertising, Disc=$_isDiscovering');
+  }
+
+  void stopAll() async {
+    await Nearby().stopAdvertising();
+    await Nearby().stopDiscovery();
+    await Nearby().stopAllEndpoints();
+    _connectedEndpoints.clear();
+    _connectingEndpoints.clear();
     _seenMessageIds.clear();
     _isAdvertising = false;
     _isDiscovering = false;
@@ -145,12 +191,23 @@ class MeshService extends ChangeNotifier {
 
   // ── Connection callbacks ───────────────────────────────────────────────────
   void _onEndpointFound(String id, String name, String svc) {
+    if (_connectedEndpoints.containsKey(id) || _connectingEndpoints.contains(id)) {
+      debugPrint('MeshService: already connected or connecting to $id ($name)');
+      return;
+    }
+
+    _connectingEndpoints.add(id);
+
     Nearby().requestConnection(
       _userName ?? 'Unknown', id,
       onConnectionInitiated: _onConnectionInitiated,
       onConnectionResult: _onConnectionResult,
       onDisconnected: _onDisconnected,
-    );
+    ).catchError((e) {
+      _connectingEndpoints.remove(id);
+      debugPrint('MeshService: requestConnection error for $id: $e');
+      return false;
+    });
   }
 
   void _onEndpointLost(String? id) {}
@@ -165,11 +222,13 @@ class MeshService extends ChangeNotifier {
   void _onConnectionResult(String endpointId, Status status) {
     if (status == Status.CONNECTED) {
       _connectedEndpoints[endpointId] = 'Peer $endpointId';
+      _connectingEndpoints.remove(endpointId);
       notifyListeners();
       // ── Send history request to the newly-joined peer ──────────────────
       _sendRaw(endpointId, {'type': _PktType.historyRequest});
     } else {
       _connectedEndpoints.remove(endpointId);
+      _connectingEndpoints.remove(endpointId);
       notifyListeners();
     }
   }
@@ -224,6 +283,8 @@ class MeshService extends ChangeNotifier {
             content: packet['content'] as String? ?? '',
             time: packet['time'] as String? ?? '',
             isSOS: (packet['isSOS'] as String?) == '1',
+            lat: packet['lat'] != null ? double.tryParse(packet['lat'].toString()) : null,
+            lng: packet['lng'] != null ? double.tryParse(packet['lng'].toString()) : null,
           );
           _messageMap[msgId] = msg;
           notifyListeners();
@@ -283,6 +344,8 @@ class MeshService extends ChangeNotifier {
     required String location,
     required bool hasPhoto,
     String senderName = 'Citizen',
+    double? lat,
+    double? lng,
   }) {
     final id = 'sos_${DateTime.now().millisecondsSinceEpoch}${_userName ?? 'u'}';
     final timeStr = DateTime.now().toIso8601String();
@@ -299,11 +362,13 @@ class MeshService extends ChangeNotifier {
       content: content,
       time: timeStr,
       isSOS: true,
+      lat: lat,
+      lng: lng,
     );
     _messageMap[id] = msg;
     notifyListeners();
 
-    final packet = {
+    final packet = <String, dynamic>{
       'type': _PktType.chat,
       'id': id,
       'sender': _userName ?? senderName,
@@ -311,6 +376,8 @@ class MeshService extends ChangeNotifier {
       'time': timeStr,
       'isSOS': '1',
       'ttl': 7, // SOS gets higher TTL for wider propagation
+      if (lat != null) 'lat': lat.toString(),
+      if (lng != null) 'lng': lng.toString(),
     };
     _sendToAll(packet);
   }

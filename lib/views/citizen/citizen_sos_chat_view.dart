@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../../services/mesh_service.dart';
 import '../../services/language_service.dart';
 
@@ -21,7 +22,13 @@ class _CitizenSOSChatViewState extends State<CitizenSOSChatView> {
   late List<_Msg> history;
   int step = 0; // 0=need, 1=location, 2=photo, 3=submitting, 4=done
   String? selectedNeed;
-  String _detectedLocation = '123 Main St, Riverside District';
+
+  // Location state
+  double? _lat;
+  double? _lng;
+  String _detectedLocation = 'Locating…';
+  bool _locationReady = false;
+
   String input = '';
   bool photoUploaded = false;
   bool _sosBroadcast = false;
@@ -43,6 +50,44 @@ class _CitizenSOSChatViewState extends State<CitizenSOSChatView> {
         ],
       ),
     ];
+    _fetchLocation();
+  }
+
+  Future<void> _fetchLocation() async {
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever ||
+          permission == LocationPermission.denied) {
+        if (!mounted) return;
+        setState(() {
+          _detectedLocation = 'Location unavailable';
+          _locationReady = true;
+        });
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _lat = pos.latitude;
+        _lng = pos.longitude;
+        _detectedLocation =
+            '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}';
+        _locationReady = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _detectedLocation = 'Location unavailable';
+        _locationReady = true;
+      });
+    }
   }
 
   @override
@@ -138,6 +183,8 @@ class _CitizenSOSChatViewState extends State<CitizenSOSChatView> {
       need: selectedNeed ?? 'help',
       location: _detectedLocation,
       hasPhoto: photoUploaded,
+      lat: _lat,
+      lng: _lng,
     );
     Future.delayed(const Duration(milliseconds: 400), () {
       if (!mounted) return;
@@ -198,6 +245,20 @@ class _CitizenSOSChatViewState extends State<CitizenSOSChatView> {
               ]),
             ),
 
+            // GPS status banner while locating
+            if (!_locationReady)
+              Container(
+                color: Colors.orange.shade100,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(children: [
+                  const SizedBox(width: 14, height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox(width: 8),
+                  Text('Detecting your location…',
+                      style: TextStyle(color: Colors.orange.shade900, fontSize: 12)),
+                ]),
+              ),
+
             // Emergency mode banner
             Container(
               color: Colors.red.shade100,
@@ -230,7 +291,7 @@ class _CitizenSOSChatViewState extends State<CitizenSOSChatView> {
               ),
             ),
 
-            // Input area
+            // Input area — disabled until location resolves
             if (step < 4)
               Container(
                 color: Colors.white,
@@ -296,6 +357,7 @@ class _AIBubbleState extends State<_AIBubble> {
   @override
   Widget build(BuildContext context) {
     final m = widget.msg;
+    final state = _state;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -322,20 +384,26 @@ class _AIBubbleState extends State<_AIBubble> {
                   spacing: 7,
                   children: [
                     for (final o in m.options!)
+                      // Disable need buttons until GPS is ready
                       ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
-                        onPressed: () {
-                          final s = _state;
-                          if (s.step == 0) {
-                            s.handleNeedSelect(o);
-                          } else if (s.step == 2) {
-                            if (o == LanguageService().tr('sos_upload_photo')) {
-                              s.handlePhotoUpload();
-                            } else {
-                              s.handleSkipPhoto();
-                            }
-                          }
-                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: (state.step == 0 && !state._locationReady)
+                              ? Colors.grey
+                              : Colors.blue,
+                        ),
+                        onPressed: (state.step == 0 && !state._locationReady)
+                            ? null
+                            : () {
+                                if (state.step == 0) {
+                                  state.handleNeedSelect(o);
+                                } else if (state.step == 2) {
+                                  if (o == LanguageService().tr('sos_upload_photo')) {
+                                    state.handlePhotoUpload();
+                                  } else {
+                                    state.handleSkipPhoto();
+                                  }
+                                }
+                              },
                         child: Text(o),
                       ),
                   ],
